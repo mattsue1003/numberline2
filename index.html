@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>樂齡大腦體操 - 連連看產生器</title>
+    
+    <!-- 引入 PDF 轉換函式庫 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        /* --- 基礎設定 --- */
+        body { 
+            font-family: "Microsoft JhengHei", "Heiti TC", sans-serif; 
+            background: #f0f2f5; 
+            margin: 0; 
+            padding: 20px; 
+            color: #333;
+        }
+        
+        /* --- 控制面板 --- */
+        .controls {
+            background: white; 
+            padding: 25px; 
+            border-radius: 12px; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            max-width: 900px; 
+            margin: 0 auto 30px auto; 
+            border-left: 10px solid #2980b9; /* 藍色系代表邏輯/順序 */
+        }
+        
+        .controls h2 { 
+            margin-top: 0; 
+            color: #2c3e50; 
+            display: flex; align-items: center; gap: 10px;
+            margin-bottom: 5px;
+        }
+
+        .designer-info {
+            margin-bottom: 20px;
+            font-size: 1.1rem;
+            color: #555;
+            padding-bottom: 15px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .designer-info a { color: #2980b9; text-decoration: none; font-weight: bold; }
+
+        .control-grid { 
+            display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+        }
+        
+        .control-group { display: flex; flex-direction: column; }
+        
+        label { font-weight: bold; margin-bottom: 8px; color: #555; font-size: 0.95rem; }
+        
+        input, select { 
+            padding: 10px; border: 1px solid #ccc; border-radius: 6px; 
+            font-size: 16px; background-color: #fff;
+        }
+
+        .btn-group { grid-column: 1 / -1; display: flex; gap: 15px; margin-top: 15px; flex-wrap: wrap; }
+        
+        button {
+            flex: 1; min-width: 200px; padding: 15px; border: none; border-radius: 8px; 
+            font-size: 18px; font-weight: bold; cursor: pointer; 
+            transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        
+        .gen-btn { background: #2980b9; color: white; box-shadow: 0 4px 0 #1f618d; }
+        .gen-btn:hover { background: #3498db; }
+        
+        .print-btn { background: #34495e; color: white; box-shadow: 0 4px 0 #2c3e50; }
+        .pdf-btn { background: #e67e22; color: white; box-shadow: 0 4px 0 #d35400; }
+
+        /* --- A4 紙張樣式 --- */
+        .page-container { width: 210mm; margin: 0 auto; overflow-x: auto; }
+        
+        .sheet {
+            background: white; 
+            width: 210mm; 
+            height: 297mm; 
+            padding: 15mm 20mm; 
+            box-sizing: border-box;
+            margin-bottom: 30px;
+            box-shadow: 0 0 15px rgba(0,0,0,0.15); 
+            display: flex; flex-direction: column; 
+            position: relative;
+            overflow: hidden; 
+            min-width: 210mm; 
+        }
+
+        .sheet-header { 
+            text-align: center; margin-bottom: 10px; z-index: 2;
+        }
+        
+        .sheet-title { 
+            font-size: 24pt; font-weight: 900; letter-spacing: 2px; color: #000; margin-bottom: 10px;
+        }
+
+        .task-instruction {
+            border: 2px solid #333;
+            border-radius: 8px;
+            padding: 10px 20px;
+            font-size: 16pt;
+            font-weight: bold;
+            display: inline-block;
+            margin: 0 auto 15px auto;
+            background: #f9f9f9;
+        }
+        
+        .sheet-info { 
+            font-size: 14pt; font-weight: bold; color: #333;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 2px solid #333; padding-bottom: 8px;
+        }
+
+        /* 連連看區域 */
+        .canvas-area {
+            flex-grow: 1;
+            position: relative;
+            border: 1px dashed #ddd; /* 預覽時顯示邊界，列印時可隱藏 */
+            margin-top: 10px;
+        }
+
+        /* 圓點樣式 */
+        .dot-node {
+            position: absolute;
+            border: 2px solid #333;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            box-shadow: 2px 2px 5px rgba(0,0,0,0.1);
+            z-index: 10;
+        }
+
+        /* 起點和終點特別標示 */
+        .dot-start { border-color: #27ae60; background: #eafaf1; color: #27ae60; border-width: 3px; }
+        .dot-end { border-color: #c0392b; background: #fdedec; color: #c0392b; border-width: 3px; }
+
+        /* 解答線條 (SVG) */
+        .solution-lines {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1; /* 在點點下面 */
+            pointer-events: none;
+        }
+
+        .sheet-footer { 
+            text-align: right; font-size: 10pt; color: #888; 
+            margin-top: auto; padding-top: 5px;
+        }
+
+        @media print {
+            @page { margin: 0; size: A4 portrait; } 
+            body { background: white; padding: 0; -webkit-print-color-adjust: exact; }
+            .controls { display: none; }
+            .sheet { box-shadow: none; margin: 0; page-break-after: always; height: 297mm; }
+            .canvas-area { border: none; }
+            .page-container { width: 100%; overflow: visible; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="controls no-print">
+    <h2>✏️ 樂齡大腦體操 - 連連看產生器</h2>
+    <div class="designer-info">
+        設計概念：<a href="#">認知序列訓練 (Trail Making Task)</a> | 訓練：視覺掃描、執行功能、數字/符號順序
+    </div>
+
+    <div class="control-grid">
+        <div class="control-group">
+            <label>📝 題目卷標題</label>
+            <input type="text" id="titleInput" value="大腦保健室 - 數字連連看">
+        </div>
+
+        <div class="control-group">
+            <label>🔢 內容類型</label>
+            <select id="contentType" onchange="updateMaxPoints()">
+                <option value="numbers" selected>數字 (1, 2, 3...)</option>
+                <option value="zhuyin">注音符號 (ㄅ, ㄆ, ㄇ...)</option>
+                <option value="alphabets">英文字母 (A, B, C...)</option>
+                <option value="tiangan">天干 (甲, 乙, 丙...)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>📍 點的數量 (難度)</label>
+            <select id="pointCount">
+                <option value="10">簡單 (10個點)</option>
+                <option value="15" selected>中等 (15個點)</option>
+                <option value="20">困難 (20個點)</option>
+                <option value="25">挑戰 (25個點)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>⭕ 圓圈大小</label>
+            <select id="dotSize">
+                <option value="30">小 (精細動作挑戰)</option>
+                <option value="45" selected>中 (標準)</option>
+                <option value="60">大 (視力友善)</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>📄 份數</label>
+            <input type="number" id="pageCount" value="1" min="1" max="10">
+        </div>
+        
+        <div class="control-group">
+            <label>👀 解答設定</label>
+            <select id="answerMode">
+                <option value="next">每頁後附解答</option>
+                <option value="end">最後彙整解答</option>
+                <option value="none">不產生解答</option>
+            </select>
+        </div>
+    </div>
+    
+    <div class="btn-group">
+        <button class="gen-btn" onclick="generateSheets()">✨ 生成題目卷</button>
+        <button class="print-btn" onclick="window.print()">🖨️ 列印</button>
+        <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF()">📱 下載 PDF</button>
+    </div>
+</div>
+
+<div class="page-container" id="outputArea">
+    <!-- 產出內容 -->
+</div>
+
+<script>
+    // 定義序列庫
+    const SEQUENCES = {
+        numbers: Array.from({length: 50}, (_, i) => (i + 1).toString()),
+        zhuyin: "ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙㄧㄨㄩㄚㄛㄜㄝㄞㄟㄠㄡㄢㄣㄤㄥㄦ".split(''),
+        alphabets: "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(''),
+        tiangan: "甲乙丙丁戊己庚辛壬癸".split('')
+    };
+
+    function updateMaxPoints() {
+        const type = document.getElementById('contentType').value;
+        const countSelect = document.getElementById('pointCount');
+        const maxAvailable = SEQUENCES[type].length;
+
+        // 檢查當前選擇的數量是否超過可用字元
+        Array.from(countSelect.options).forEach(opt => {
+            if (parseInt(opt.value) > maxAvailable) {
+                opt.disabled = true;
+                if (countSelect.value === opt.value) {
+                    countSelect.value = "10"; // 重置為安全值
+                }
+            } else {
+                opt.disabled = false;
+            }
+        });
+    }
+
+    function generateSheets() {
+        const title = document.getElementById('titleInput').value;
+        const type = document.getElementById('contentType').value;
+        const count = parseInt(document.getElementById('pointCount').value);
+        const dotSize = parseInt(document.getElementById('dotSize').value);
+        const pageCount = parseInt(document.getElementById('pageCount').value);
+        const answerMode = document.getElementById('answerMode').value;
+        const container = document.getElementById('outputArea');
+
+        container.innerHTML = '';
+        let allAnswerSheets = [];
+
+        // 取得當前類型的序列
+        const sequence = SEQUENCES[type].slice(0, count);
+
+        // 更新指令文字
+        let instructionText = "";
+        if (type === 'numbers') instructionText = `請從數字 1 開始，依照順序連到 ${count}`;
+        else if (type === 'zhuyin') instructionText = `請從 ㄅ 開始，依照注音符號順序連到 ${sequence[count-1]}`;
+        else if (type === 'alphabets') instructionText = `請從 A 開始，依照英文字母順序連到 ${sequence[count-1]}`;
+        else instructionText = `請依照 ${sequence[0]}、${sequence[1]}... 的順序連線`;
+
+        for (let i = 1; i <= pageCount; i++) {
+            // 生成點的座標
+            const positions = generatePositions(count, dotSize);
+            
+            // 題目卷
+            container.appendChild(createSheetHTML(title, i, sequence, positions, dotSize, instructionText, false));
+
+            // 解答卷
+            if (answerMode !== 'none') {
+                const ansSheet = createSheetHTML(title + " (解答)", i, sequence, positions, dotSize, instructionText, true);
+                if (answerMode === 'next') container.appendChild(ansSheet);
+                else allAnswerSheets.push(ansSheet);
+            }
+        }
+
+        if (answerMode === 'end') {
+            allAnswerSheets.forEach(s => container.appendChild(s));
+        }
+    }
+
+    function generatePositions(count, dotSize) {
+        const positions = [];
+        // A4 內容區域大約是 (210-40)mm寬, (297-60)mm高
+        // 換算成百分比比較安全，保留邊距 10%
+        const minX = 10, maxX = 90;
+        const minY = 5, maxY = 95;
+        
+        // 嘗試次數限制，避免死迴圈
+        let attempts = 0;
+        const maxAttempts = 2000;
+
+        // 最小間距 (這是相對值，需要根據點的大小調整)
+        // 點越大，需要的間距越大。這裡用粗略的估算：5% 約等於 1cm
+        const minDistancePercent = (dotSize / 10) + 5; 
+
+        while (positions.length < count && attempts < maxAttempts) {
+            const x = Math.random() * (maxX - minX) + minX;
+            const y = Math.random() * (maxY - minY) + minY;
+            
+            let overlap = false;
+            for (let pos of positions) {
+                // 計算兩點距離 (歐幾里得距離，這裡簡化視寬高比例接近)
+                // 為了更精確，應該考慮長寬比，但A4長寬比固定，直接算百分比距離勉強可用
+                // 垂直方向的百分比距離要乘上 1.414 (因為 A4 是 1:1.414) 才能跟水平等權重，
+                // 但為了簡單，我們假設是一個正方形空間隨機分佈即可
+                const dx = x - pos.x;
+                const dy = (y - pos.y) * 1.414; 
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (dist < minDistancePercent) {
+                    overlap = true;
+                    break;
+                }
+            }
+
+            if (!overlap) {
+                positions.push({x, y});
+            }
+            attempts++;
+        }
+        return positions;
+    }
+
+    function createSheetHTML(title, pageNum, sequence, positions, dotSize, instruction, isAnswer) {
+        const div = document.createElement('div');
+        div.className = 'sheet';
+
+        // 生成點點 HTML
+        let dotsHtml = positions.map((pos, index) => {
+            const label = sequence[index];
+            // 起點和終點加上特殊 class
+            let extraClass = '';
+            if (index === 0) extraClass = 'dot-start';
+            if (index === positions.length - 1) extraClass = 'dot-end';
+            
+            return `<div class="dot-node ${extraClass}" style="left:${pos.x}%; top:${pos.y}%; width:${dotSize}px; height:${dotSize}px; margin-left:-${dotSize/2}px; margin-top:-${dotSize/2}px; font-size:${dotSize*0.5}px;">${label}</div>`;
+        }).join('');
+
+        // 生成解答線條 SVG
+        let linesHtml = '';
+        if (isAnswer) {
+            let pathData = '';
+            positions.forEach((pos, index) => {
+                if (index < positions.length - 1) {
+                    const nextPos = positions[index + 1];
+                    // SVG 座標是百分比
+                    pathData += `<line x1="${pos.x}%" y1="${pos.y}%" x2="${nextPos.x}%" y2="${nextPos.y}%" stroke="#e74c3c" stroke-width="2" stroke-dasharray="5,5" />`;
+                }
+            });
+            linesHtml = `<svg class="solution-lines">${pathData}</svg>`;
+        }
+
+        div.innerHTML = `
+            <div class="sheet-header">
+                <div class="sheet-title">${title}</div>
+                <div class="task-instruction">
+                    任務：${instruction}
+                </div>
+                <div class="sheet-info">
+                    <span class="info-left">姓名：____________</span>
+                    <span class="info-right">
+                        <span>日期：____ / ____ / ____</span>
+                        <span>耗時：______ 分鐘</span>
+                    </span>
+                </div>
+            </div>
+            
+            <div class="canvas-area">
+                ${linesHtml}
+                ${dotsHtml}
+            </div>
+
+            <div class="sheet-footer">
+                第 ${pageNum} 頁 - 樂齡腦力訓練
+            </div>
+        `;
+        return div;
+    }
+
+    async function downloadPDF() {
+        const { jsPDF } = window.jspdf;
+        const btn = document.getElementById('pdfBtn');
+        const originalText = btn.innerText;
+        const title = document.getElementById('titleInput').value;
+        const sheets = document.querySelectorAll('.sheet');
+        
+        btn.disabled = true;
+
+        try {
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            const pageWidth = 210;
+            const pageHeight = 297;
+
+            for (let i = 0; i < sheets.length; i++) {
+                btn.innerText = `⏳ 處理第 ${i + 1} / ${sheets.length} 頁...`;
+                const sheet = sheets[i];
+
+                // 複製節點以避免影響畫面顯示
+                const clone = sheet.cloneNode(true);
+                // 強制設定樣式以確保截圖正確
+                clone.style.width = '210mm';
+                clone.style.height = '297mm';
+                clone.style.position = 'fixed';
+                clone.style.top = '0';
+                clone.style.left = '0';
+                clone.style.zIndex = '-9999';
+                clone.style.margin = '0';
+                
+                // 去除陰影等不必要樣式
+                clone.style.boxShadow = 'none';
+                
+                document.body.appendChild(clone);
+
+                const canvas = await html2canvas(clone, {
+                    scale: 2, // 提高解析度
+                    useCORS: true,
+                    windowWidth: 1600, 
+                    width: 794, // A4 @ 96dpi pixel width approx
+                    height: 1123
+                });
+
+                document.body.removeChild(clone);
+                const imgData = canvas.toDataURL('image/jpeg', 0.90);
+
+                if (i > 0) pdf.addPage();
+                pdf.addImage(imgData, 'JPEG', 0, 0, pageWidth, pageHeight);
+            }
+
+            btn.innerText = "💾 正在儲存...";
+            pdf.save(title + '.pdf');
+
+        } catch (err) {
+            console.error(err);
+            alert("轉檔失敗，請確保瀏覽器支援或嘗試使用列印轉存 PDF 功能。");
+        } finally {
+            btn.innerText = originalText;
+            btn.disabled = false;
+        }
+    }
+
+    // 初始化
+    window.onload = function() {
+        updateMaxPoints();
+        generateSheets();
+    };
+</script>
+
+</body>
+</html>
